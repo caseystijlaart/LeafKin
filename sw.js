@@ -36,6 +36,7 @@ const SHELL = [
   "./js/credits.js",
   "./js/diagnose.js",
   "./js/leaf-colour.js",
+  "./js/care-updates.js",
   "./js/symptom-examples.js",
   "./img/symptoms/spots-1.jpg",
   "./img/symptoms/spots-2.jpg",

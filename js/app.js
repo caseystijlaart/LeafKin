@@ -8,9 +8,10 @@ import { creditsHtml } from "./credits.js";
 import { SYMPTOMS, EXTENT, WHERE, assess, STATUS_LABEL } from "./health.js";
 import * as photoCheck from "./diagnose.js";
 import { naturalLeafColour } from "./leaf-colour.js";
+import { CARE_REV, WATER_UPDATES } from "./care-updates.js";
 import { EXAMPLES, exampleUrl } from "./symptom-examples.js";
 import { ROOMS, adjustForConditions, fitText } from "./conditions.js";
-import { waterDue, feedDue, urgency, waterInterval, feedInterval, winterActive, winterModeOn, setWinterMode, snoozeDate, repotDue, photoDue, lastPhotoAt, isWinter as inWinter, PHOTO_PERIODS, photoPeriod, setPhotoPeriod, blockingPhoto, nextPhotoDate } from "./schedule.js";
+import { waterDue, feedDue, urgency, waterInterval, feedInterval, winterActive, winterModeOn, setWinterMode, snoozeDate, learnedInterval, repotDue, photoDue, lastPhotoAt, isWinter as inWinter, PHOTO_PERIODS, photoPeriod, setPhotoPeriod, blockingPhoto, nextPhotoDate } from "./schedule.js";
 
 const APP_VERSION = "2.2.0";
 const $ = (s, root = document) => root.querySelector(s);
@@ -44,7 +45,19 @@ async function storePhoto(file) {
 }
 
 /* ---------- data ---------- */
-async function load() { state.plants = await db.getPlants(); }
+async function load() {
+  state.plants = await db.getPlants();
+  // One-time library updates for plants added earlier (js/care-updates.js).
+  for (const p of state.plants) {
+    if ((p.care?.rev || 0) >= CARE_REV) continue;
+    const base = PLANTS.find((x) => x.sci === p.sci)?.base || (p.sci || "").replace(/\s*'.*$/, "");
+    const u = WATER_UPDATES[base];
+    p.care = { ...(p.care || {}), rev: CARE_REV };
+    if (!u || p.waterEvery !== u[0]) continue;   // not changed, or set by hand: nothing to save
+    p.waterEvery = u[1]; p.updatedAt = new Date().toISOString();
+    db.putPlant(p).catch(() => {});
+  }
+}
 let detailId = null; // plant whose details are open, refreshed when housemates change something
 async function savePlant(p) {
   p.updatedAt = new Date().toISOString();
@@ -247,14 +260,14 @@ async function logCare(id, type) {
   const prev = snapshotCare(p);
   let msg = type === "water" ? `${p.name} watered` : type === "repot" ? `${p.name} repotted` : `${p.name} fed`;
   if (type === "water") {
-    // Learning: snoozed in two watering rounds in a row → the soil dries slower here, so add a day.
-    // Not in winter, when slow drying is expected.
-    if (p.snoozedThisCycle && !inWinter()) p.snoozeStreak = (p.snoozeStreak || 0) + 1;
-    else if (!p.snoozedThisCycle) p.snoozeStreak = 0;
-    if (p.snoozeStreak >= 2 && p.waterEvery && p.waterEvery < 60) {
-      p.waterEvery += 1; p.snoozeStreak = 0;
-      msg = `${p.name} watered. The soil kept staying damp, so it's now every ${p.waterEvery} days`;
+    // Learning: "still damp" this round means the soil really took longer here. Move the interval halfway
+    // towards how long it actually took (winter rounds count as winter: divided by the winter stretch).
+    const learned = learnedInterval(p, now);
+    if (learned) {
+      p.waterEvery = learned;
+      msg = `${p.name} watered. The soil stayed damp longer, so it's now every ${waterInterval(p)} days`;
     }
+    p.snoozeStreak = 0;
     p.lastWatered = now; p.snoozeUntil = null; p.snoozedThisCycle = false;
   } else if (type === "feed") p.lastFed = now;
   else if (type === "repot") p.lastRepotted = now;
@@ -1306,7 +1319,7 @@ async function openSettings() {
     <div class="card">
       <h3>Winter care</h3>
       <label class="check"><input type="checkbox" id="winterOn" ${winterModeOn() ? "checked" : ""}> From November to February, water less often and pause feeding</label>
-      <p class="hint">Watering intervals are stretched by half. Most houseplants rest in winter, and overwatering is the most common way they die.</p>
+      <p class="hint">Watering intervals are stretched: about 1.5× for plants that like moist soil, 1.75× for most plants and 2× for plants that like to dry out. Most houseplants rest in winter, and overwatering is the most common way they die.</p>
     </div>
     <div class="card">
       <h3>Startup animation</h3>

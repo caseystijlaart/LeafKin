@@ -9,21 +9,35 @@ export const isSpring = (d = new Date()) => SPRING_MONTHS.includes(d.getMonth())
 
 export function winterModeOn() { try { return localStorage.getItem("leafkin.winter") !== "off"; } catch { return true; } }
 export function setWinterMode(on) { try { localStorage.setItem("leafkin.winter", on ? "on" : "off"); } catch {} }
-export const winterActive = () => winterModeOn() && isWinter();
+export const winterActive = (now = new Date()) => winterModeOn() && isWinter(now);
+
+// Winter stretch by watering style: soil dries about half as fast in a Dutch winter (little light, short days),
+// and plants that like to dry out rest the most. Same numbers in supabase/functions/send-reminders.
+export const WINTER_FACTOR = { moist: 1.5, topdry: 1.75, dry: 2 };
+export const winterFactor = (p) => WINTER_FACTOR[p?.care?.water] || WINTER_FACTOR.topdry;
 
 // Intervals that apply today.
-export function waterInterval(p) {
+export function waterInterval(p, now = new Date()) {
   if (!p.waterEvery) return 0;
-  return winterActive() ? Math.round(p.waterEvery * 1.5) : p.waterEvery;
+  return winterActive(now) ? Math.round(p.waterEvery * winterFactor(p)) : p.waterEvery;
 }
 export function feedInterval(p) {
   if (!p.feedEvery) return 0;
   return winterActive() ? 0 : p.feedEvery;
 }
 
+// Learning from "soil still damp": when watering after a snooze, the new interval is halfway between the old one
+// and how long this round really took (in summer terms), at least one day more. Null when nothing changes.
+export function learnedInterval(p, nowIso, now = new Date(nowIso)) {
+  if (!p.snoozedThisCycle || !p.waterEvery || !p.lastWatered) return null;
+  const took = daysBetween(p.lastWatered, now) / (winterActive(now) ? winterFactor(p) : 1);
+  if (took <= p.waterEvery) return null;
+  return Math.min(60, Math.max(p.waterEvery + 1, Math.round((p.waterEvery + took) / 2)));
+}
+
 // Days until due (negative = overdue, null = no reminder). A "still damp" snooze pushes watering out.
 export function waterDue(p, now = new Date()) {
-  const W = waterInterval(p);
+  const W = waterInterval(p, now);
   if (!W) return null;
   let d = dueIn(p.lastWatered, W, now);
   if (p.snoozeUntil) d = Math.max(d, daysBetween(now, p.snoozeUntil));

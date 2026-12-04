@@ -24,7 +24,7 @@ From 2.0, plants live in a shared **household** on Supabase: everyone in it sees
 - **Growth timeline**: dated photos and heights, a height chart, and a then-and-now comparison; one photo per plant per week or month (replace the latest any time)
 - Light-aware care: the light and direct sun at the plant's spot (and a bathroom or outdoor room) adjust the watering and feeding interval
 - Compact list grouped by what's due, with search and room filters for big collections
-- Winter care (Nov–Feb): watering stretched by half, feeding paused (can be switched off)
+- Winter care (Nov–Feb): watering stretched 1.5× (moist-loving plants), 1.75× (most) or 2× (plants that like to dry out), feeding paused (can be switched off)
 - Swipe a plant right when watered, left when the soil is still damp (checks again in 2 days); after two damp rounds in a row the interval grows by a day
 - Repotting reminder in spring when it's been about 2 years; a small camera mark when a plant's last photo is a month old
 - Optional icon badge, backup and restore

@@ -10,8 +10,12 @@
 // Turn OFF "Verify JWT" for this function: the new API keys aren't JWTs. The test request checks the
 // signed-in user itself; the hourly run is safe to trigger (each device gets at most one reminder a day).
 
+// Winter stretch by watering style (same as js/schedule.js).
+const WINTER_FACTOR: Record<string, number> = { moist: 1.5, topdry: 1.75, dry: 2 };
+export const winterFactor = (p: { care?: { water?: string } | null }) => WINTER_FACTOR[p.care?.water || ""] || WINTER_FACTOR.topdry;
+
 type Plant = {
-  name: string; water_every: number; feed_every: number;
+  name: string; water_every: number; feed_every: number; care?: { water?: string } | null;
   last_watered: string | null; last_fed: string | null; snooze_until: string | null;
 };
 type Device = { id: string; user_id: string; endpoint: string; p256dh: string; auth: string; hour: number; tz: string; winter: boolean; last_sent: string | null };
@@ -35,7 +39,7 @@ export function duePlants(plants: Plant[], now: Date, tz: string, winterSetting:
   const daysSince = (iso: string) => dayNumber(today) - dayNumber(localDate(new Date(iso), tz));
   const water: string[] = [], feed: string[] = [];
   for (const p of plants) {
-    const W = p.water_every ? (winter ? Math.round(p.water_every * 1.5) : p.water_every) : 0;
+    const W = p.water_every ? (winter ? Math.round(p.water_every * winterFactor(p)) : p.water_every) : 0;
     const snoozed = p.snooze_until && localDate(new Date(p.snooze_until), tz) > today;
     if (W && !snoozed && (!p.last_watered || W - daysSince(p.last_watered) <= 0)) water.push(p.name);
     const F = winter ? 0 : p.feed_every || 0;
@@ -50,7 +54,7 @@ export function widgetPlan(plants: Plant[], now: Date, tz: string, winterSetting
   const winter = winterSetting && isWinter(today);
   const daysSince = (iso: string) => dayNumber(today) - dayNumber(localDate(new Date(iso), tz));
   const items = plants.map((p) => {
-    const W = p.water_every ? (winter ? Math.round(p.water_every * 1.5) : p.water_every) : 0;
+    const W = p.water_every ? (winter ? Math.round(p.water_every * winterFactor(p)) : p.water_every) : 0;
     let water: number | null = W ? (p.last_watered ? Math.max(0, W - daysSince(p.last_watered)) : 0) : null;
     if (water !== null && p.snooze_until) water = Math.max(water, dayNumber(localDate(new Date(p.snooze_until), tz)) - dayNumber(today));
     const F = winter ? 0 : p.feed_every || 0;
@@ -131,7 +135,7 @@ if (typeof Deno !== "undefined") {
       if (!link) return json({ error: "unknown_widget_link" }, 401);
       const { data: m } = await sb.from("household_members").select("household_id").eq("user_id", link.user_id).maybeSingle();
       const { data: plants } = m
-        ? await sb.from("plants").select("name, water_every, feed_every, last_watered, last_fed, snooze_until").eq("household_id", m.household_id)
+        ? await sb.from("plants").select("name, care, water_every, feed_every, last_watered, last_fed, snooze_until").eq("household_id", m.household_id)
         : { data: [] };
       await sb.from("widget_tokens").update({ last_used_at: new Date().toISOString() }).eq("user_id", link.user_id);
       return json(widgetPlan(plants || [], new Date(), link.tz, link.winter));
@@ -162,7 +166,7 @@ if (typeof Deno !== "undefined") {
     const householdOf = new Map((memberships || []).map((m: any) => [m.user_id, m.household_id]));
     const households = [...new Set(householdOf.values())];
     const { data: plants } = households.length
-      ? await sb.from("plants").select("household_id, name, water_every, feed_every, last_watered, last_fed, snooze_until").in("household_id", households)
+      ? await sb.from("plants").select("household_id, name, care, water_every, feed_every, last_watered, last_fed, snooze_until").in("household_id", households)
       : { data: [] };
 
     let sent = 0;

@@ -1,6 +1,6 @@
 // Checks the reminder rules of the send-reminders Edge Function (pure parts only; no network).
 // Usage: node tests/functions/test-reminders.mjs   (Node 22.18+ runs the TypeScript file directly)
-import { duePlants, reminderMessage, localDate, localHour, nameList, widgetPlan } from "../../supabase/functions/send-reminders/index.ts";
+import { duePlants, reminderMessage, localDate, localHour, nameList, widgetPlan, winterFactor } from "../../supabase/functions/send-reminders/index.ts";
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { c ? pass++ : fail++; console.log(`${c ? "✓" : "✗"} ${m}`); };
@@ -52,6 +52,8 @@ const w = widgetPlan([
 ok(w.today.map((x) => x.name).join() === "Basil,Fern,Pothos", "widget: today = same plants as the reminder");
 ok(w.soon.map((x) => `${x.name}:${x.water}`).join() === "Cactus:2,Lily:2" && w.plants === 6, "widget: coming days, with snooze, far-off plants left out");
 ok(w.today.find((x) => x.name === "Pothos").feed === 0 && w.today.find((x) => x.name === "Pothos").water === null, "widget: food due shown separately from water");
+
+ok(winterFactor({ care: { water: "dry" } }) === 2 && winterFactor({ care: { water: "moist" } }) === 1.5 && winterFactor({}) === 1.75, "winter stretch by watering style, same as the app");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
