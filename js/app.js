@@ -11,7 +11,7 @@ import { naturalLeafColour } from "./leaf-colour.js";
 import { CARE_REV, WATER_UPDATES } from "./care-updates.js";
 import { EXAMPLES, exampleUrl } from "./symptom-examples.js";
 import { ROOMS, adjustForConditions, fitText } from "./conditions.js";
-import { waterDue, feedDue, urgency, waterInterval, feedInterval, winterActive, winterModeOn, setWinterMode, snoozeDate, learnedInterval, repotDue, photoDue, lastPhotoAt, isWinter as inWinter, PHOTO_PERIODS, photoPeriod, setPhotoPeriod, blockingPhoto, nextPhotoDate } from "./schedule.js";
+import { waterDue, feedDue, urgency, waterInterval, feedInterval, winterActive, winterModeOn, setWinterMode, snoozeDate, learnedInterval, lateBy, repotDue, photoDue, lastPhotoAt, isWinter as inWinter, PHOTO_PERIODS, photoPeriod, setPhotoPeriod, blockingPhoto, nextPhotoDate } from "./schedule.js";
 
 const APP_VERSION = "2.2.0";
 const $ = (s, root = document) => root.querySelector(s);
@@ -254,15 +254,43 @@ const CARE_KEYS = ["lastWatered", "lastFed", "lastRepotted", "history", "waterEv
 const snapshotCare = (p) => Object.fromEntries(CARE_KEYS.map((k) => [k, p[k]]));
 const undoTo = (p, prev) => async () => { Object.assign(p, prev); await savePlant(p); if (isOpen("detail")) openDetail(p.id); };
 
+// Watered well after it was due: only learn a longer interval if the soil really took that long, not if it was
+// forgotten. Resolves "just-dry", "forgot", or null (closed: don't water yet).
+function askSoil(p, late) {
+  return new Promise((resolve) => {
+    const s = sheet("soil", `
+      <div class="sheet-head"><h2>${esc(p.name)} was due ${late} days ago</h2><button class="x" data-close aria-label="Close">×</button></div>
+      <p>How was the soil?</p>
+      <div class="choice">
+        <button class="btn" data-soil="just-dry"><b>It only just dried out</b><span class="hint">It needed longer: LeafKin waits a bit longer next time.</span></button>
+        <button class="btn" data-soil="forgot"><b>It was dry already, I forgot</b><span class="hint">No problem: the schedule stays as it is.</span></button>
+      </div>`);
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; obs.disconnect(); closeSheet(); resolve(v); };
+    s.querySelectorAll("[data-soil]").forEach((b) => (b.onclick = () => finish(b.dataset.soil)));
+    // Closed with ×, Escape or a tap outside: nothing is logged.
+    const obs = new MutationObserver(() => { if (!s.isConnected) { done = true; obs.disconnect(); resolve(null); } });
+    obs.observe($("#sheetRoot"), { childList: true });
+  });
+}
+
 async function logCare(id, type) {
   const p = state.plants.find((x) => x.id === id); if (!p) return;
+  let soil;
+  const late = type === "water" ? lateBy(p) : 0;
+  if (late) {
+    const wasDetail = isOpen("detail");
+    soil = await askSoil(p, late);
+    if (wasDetail) openDetail(id);
+    if (!soil) return;
+  }
   const now = new Date().toISOString();
   const prev = snapshotCare(p);
   let msg = type === "water" ? `${p.name} watered` : type === "repot" ? `${p.name} repotted` : `${p.name} fed`;
   if (type === "water") {
-    // Learning: "still damp" this round means the soil really took longer here. Move the interval halfway
-    // towards how long it actually took (winter rounds count as winter: divided by the winter stretch).
-    const learned = learnedInterval(p, now);
+    // Learning: "still damp" this round, or "it only just dried out" when watering late, means the soil really
+    // took longer here. Move the interval halfway towards how long it took (winter rounds count as winter).
+    const learned = learnedInterval(p, now, undefined, { soil });
     if (learned) {
       p.waterEvery = learned;
       msg = `${p.name} watered. The soil stayed damp longer, so it's now every ${waterInterval(p)} days`;

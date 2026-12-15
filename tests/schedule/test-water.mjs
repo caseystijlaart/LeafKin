@@ -1,6 +1,6 @@
 // Watering schedule: winter stretch by watering style, and learning from "soil still damp".
 // Run: node tests/schedule/test-water.mjs
-import { waterInterval, waterDue, learnedInterval } from "../../js/schedule.js";
+import { waterInterval, waterDue, learnedInterval, lateBy } from "../../js/schedule.js";
 import { WATER_UPDATES } from "../../js/care-updates.js";
 import { PLANTS } from "../../js/care-library.js";
 
@@ -25,6 +25,16 @@ ok(learnedInterval(P("topdry", 10, { lastWatered: ago(dec, 28), snoozedThisCycle
 ok(learnedInterval(P("topdry", 10, { lastWatered: ago(dec, 16), snoozedThisCycle: true }), dec.toISOString()) === null, "winter: watered within the winter interval → no change");
 ok(learnedInterval(P("dry", 50, { lastWatered: ago(jun, 200), snoozedThisCycle: true }), jun.toISOString()) === 60, "never more than 60 days");
 ok(waterDue(P("topdry", 10, { lastWatered: ago(dec, 10) }), dec) === 8, "due date uses the winter interval");
+
+// Watering late: ask, and only learn when the soil only just dried
+const late = P("topdry", 7, { lastWatered: ago(jun, 12) });
+ok(lateBy(late, jun) === 5, "watered 5 days after it was due → ask how the soil was");
+ok(lateBy(P("topdry", 7, { lastWatered: ago(jun, 8) }), jun) === 0, "1 day late → no question");
+ok(lateBy(P("topdry", 7, { lastWatered: ago(jun, 12), snoozeUntil: ago(jun, 0) }), jun) === 0, "due today after a 'still damp' → no question");
+ok(lateBy(P("topdry", 7, {}), jun) === 0, "first watering ever → no question");
+ok(learnedInterval(late, jun.toISOString(), undefined, { soil: "just-dry" }) === 10, "'only just dried' after 12 d → every 10 d (learns without a snooze)");
+ok(learnedInterval(late, jun.toISOString(), undefined, { soil: "forgot" }) === null, "'I forgot' → schedule stays");
+ok(learnedInterval({ ...late, snoozedThisCycle: true }, jun.toISOString(), undefined, { soil: "forgot" }) === null, "snoozed earlier but then forgotten → still no learning");
 
 // Library update list matches the library
 ok(Object.entries(WATER_UPDATES).every(([sci, [, to]]) => PLANTS.find((x) => x.sci === sci && !x.cultivar)?.waterDays === to), "every update matches the library's new value");

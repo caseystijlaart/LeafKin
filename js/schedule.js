@@ -26,10 +26,16 @@ export function feedInterval(p) {
   return winterActive() ? 0 : p.feedEvery;
 }
 
-// Learning from "soil still damp": when watering after a snooze, the new interval is halfway between the old one
-// and how long this round really took (in summer terms), at least one day more. Null when nothing changes.
-export function learnedInterval(p, nowIso, now = new Date(nowIso)) {
-  if (!p.snoozedThisCycle || !p.waterEvery || !p.lastWatered) return null;
+// Watered this many days or more after it was due: ask whether the soil only just dried, or it was forgotten.
+export const LATE_DAYS = 2;
+export const lateBy = (p, now = new Date()) => { const d = waterDue(p, now); return d !== null && p.lastWatered && -d >= LATE_DAYS ? -d : 0; };
+
+// Learning: the new interval is halfway between the old one and how long this round really took (in summer
+// terms), at least one day more. It learns after a "still damp" snooze, or when the person says the soil only just
+// dried ({ soil: "just-dry" }); never when they forgot ({ soil: "forgot" }). Null when nothing changes.
+export function learnedInterval(p, nowIso, now = new Date(nowIso), { soil } = {}) {
+  if (soil === "forgot" || !p.waterEvery || !p.lastWatered) return null;
+  if (!p.snoozedThisCycle && soil !== "just-dry") return null;
   const took = daysBetween(p.lastWatered, now) / (winterActive(now) ? winterFactor(p) : 1);
   if (took <= p.waterEvery) return null;
   return Math.min(60, Math.max(p.waterEvery + 1, Math.round((p.waterEvery + took) / 2)));
