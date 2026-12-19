@@ -30,7 +30,7 @@ export const PLANTS = [...SPECIES, ...CULTIVARS];
 
 // Lowercase, no accents, no quotes, single spaces.
 const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-  .replace(/[\u2018\u2019'"`]/g, "").replace(/\s+/g, " ").trim();
+  .replace(/[\u2018\u2019'"`]/g, "").replace(/[.,;:()]/g, " ").replace(/\s+/g, " ").trim();
 
 // Autocomplete: best matches for what the user typed, in English, Dutch or Latin, in any word order.
 // Every typed word must be the start of some word in the plant's names, so
