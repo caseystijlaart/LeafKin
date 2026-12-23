@@ -26,19 +26,28 @@ export function feedInterval(p) {
   return winterActive() ? 0 : p.feedEvery;
 }
 
-// Watered this many days or more after it was due: ask whether the soil only just dried, or it was forgotten.
-export const LATE_DAYS = 2;
-export const lateBy = (p, now = new Date()) => { const d = waterDue(p, now); return d !== null && p.lastWatered && -d >= LATE_DAYS ? -d : 0; };
+// The schedule only changes when the person says why they watered off schedule, so forgetting or watering early
+// before a trip never counts. Ask when watering:
+//   "late":  1+ day after it was due, or after a "still damp" swipe this round → only just dried, or forgotten?
+//   "early": 2+ days before it's due → was the soil already dry, or watering early on purpose?
+export const EARLY_DAYS = 2;
+export function soilQuestion(p, now = new Date()) {
+  const d = waterDue(p, now);
+  if (d === null || !p.lastWatered) return null;
+  if (d <= -1 || p.snoozedThisCycle) return { kind: "late", days: Math.max(0, -d), snoozed: !!p.snoozedThisCycle };
+  if (d >= EARLY_DAYS) return { kind: "early", days: d };
+  return null;
+}
 
 // Learning: the new interval is halfway between the old one and how long this round really took (in summer
-// terms), at least one day more. It learns after a "still damp" snooze, or when the person says the soil only just
-// dried ({ soil: "just-dry" }); never when they forgot ({ soil: "forgot" }). Null when nothing changes.
+// terms). soil "just-dry" (needed longer) → at least a day more; "dry-early" (dried faster) → at least a day less,
+// never under 2. Any other answer ("forgot", "on-purpose") changes nothing. Null when nothing changes.
 export function learnedInterval(p, nowIso, now = new Date(nowIso), { soil } = {}) {
-  if (soil === "forgot" || !p.waterEvery || !p.lastWatered) return null;
-  if (!p.snoozedThisCycle && soil !== "just-dry") return null;
+  if (!p.waterEvery || !p.lastWatered || (soil !== "just-dry" && soil !== "dry-early")) return null;
   const took = daysBetween(p.lastWatered, now) / (winterActive(now) ? winterFactor(p) : 1);
-  if (took <= p.waterEvery) return null;
-  return Math.min(60, Math.max(p.waterEvery + 1, Math.round((p.waterEvery + took) / 2)));
+  const mid = Math.round((p.waterEvery + took) / 2);
+  if (soil === "just-dry") return took > p.waterEvery ? Math.min(60, Math.max(p.waterEvery + 1, mid)) : null;
+  return took < p.waterEvery && p.waterEvery > 2 ? Math.max(2, Math.min(p.waterEvery - 1, mid)) : null;
 }
 
 // Days until due (negative = overdue, null = no reminder). A "still damp" snooze pushes watering out.

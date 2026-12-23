@@ -1,6 +1,6 @@
 // Watering schedule: winter stretch by watering style, and learning from "soil still damp".
 // Run: node tests/schedule/test-water.mjs
-import { waterInterval, waterDue, learnedInterval, lateBy } from "../../js/schedule.js";
+import { waterInterval, waterDue, learnedInterval, soilQuestion } from "../../js/schedule.js";
 import { WATER_UPDATES } from "../../js/care-updates.js";
 import { PLANTS } from "../../js/care-library.js";
 
@@ -17,24 +17,31 @@ ok(waterInterval(P("moist", 7), dec) === 11, "calathea (moist, 7 d) → 11 d in 
 ok(waterInterval(P(undefined, 8), dec) === 14, "unknown watering style counts as 'dry top'");
 ok(waterInterval(P("topdry", 10), jun) === 10, "summer: the normal interval");
 
-// Learning from "still damp"
-ok(learnedInterval(P("topdry", 7, { lastWatered: ago(jun, 7) }), jun.toISOString()) === null, "no snooze → no change");
-ok(learnedInterval(P("topdry", 7, { lastWatered: ago(jun, 11), snoozedThisCycle: true }), jun.toISOString()) === 9, "summer: took 11 d instead of 7 → every 9 d");
-ok(learnedInterval(P("topdry", 7, { lastWatered: ago(jun, 8), snoozedThisCycle: true }), jun.toISOString()) === 8, "a small overrun still adds at least a day");
-ok(learnedInterval(P("topdry", 10, { lastWatered: ago(dec, 28), snoozedThisCycle: true }), dec.toISOString()) === 13, "winter: 28 d ÷ 1.75 = 16 summer days → every 13 d (23 in winter)");
-ok(learnedInterval(P("topdry", 10, { lastWatered: ago(dec, 16), snoozedThisCycle: true }), dec.toISOString()) === null, "winter: watered within the winter interval → no change");
-ok(learnedInterval(P("dry", 50, { lastWatered: ago(jun, 200), snoozedThisCycle: true }), jun.toISOString()) === 60, "never more than 60 days");
-ok(waterDue(P("topdry", 10, { lastWatered: ago(dec, 10) }), dec) === 8, "due date uses the winter interval");
+// When to ask (the schedule only changes after an answer)
+const q = (p, now) => soilQuestion(p, now);
+ok(q(P("topdry", 7, { lastWatered: ago(jun, 7) }), jun) === null, "watering on the day → no question");
+ok(q(P("topdry", 7, { lastWatered: ago(jun, 8) }), jun)?.kind === "late", "1 day late → ask (forgetting a day must not count)");
+ok(q(P("topdry", 7, { lastWatered: ago(jun, 12) }), jun)?.days === 5, "5 days late → 'was due 5 days ago'");
+ok(q(P("topdry", 7, { lastWatered: ago(jun, 9), snoozeUntil: ago(jun, 0), snoozedThisCycle: true }), jun)?.snoozed === true, "after a 'still damp' swipe → ask, even on the new day");
+ok(q(P("topdry", 10, { lastWatered: ago(jun, 7) }), jun)?.kind === "early", "3 days early → ask whether the soil was already dry");
+ok(q(P("topdry", 10, { lastWatered: ago(jun, 9) }), jun) === null, "1 day early → no question");
+ok(q(P("topdry", 7, {}), jun) === null, "first watering ever → no question");
 
-// Watering late: ask, and only learn when the soil only just dried
+// Learning from the answer
 const late = P("topdry", 7, { lastWatered: ago(jun, 12) });
-ok(lateBy(late, jun) === 5, "watered 5 days after it was due → ask how the soil was");
-ok(lateBy(P("topdry", 7, { lastWatered: ago(jun, 8) }), jun) === 0, "1 day late → no question");
-ok(lateBy(P("topdry", 7, { lastWatered: ago(jun, 12), snoozeUntil: ago(jun, 0) }), jun) === 0, "due today after a 'still damp' → no question");
-ok(lateBy(P("topdry", 7, {}), jun) === 0, "first watering ever → no question");
-ok(learnedInterval(late, jun.toISOString(), undefined, { soil: "just-dry" }) === 10, "'only just dried' after 12 d → every 10 d (learns without a snooze)");
-ok(learnedInterval(late, jun.toISOString(), undefined, { soil: "forgot" }) === null, "'I forgot' → schedule stays");
-ok(learnedInterval({ ...late, snoozedThisCycle: true }, jun.toISOString(), undefined, { soil: "forgot" }) === null, "snoozed earlier but then forgotten → still no learning");
+const L = (p, now, soil) => learnedInterval(p, now.toISOString(), undefined, { soil });
+ok(L(late, jun, "just-dry") === 10, "'only just dried' after 12 d → every 10 d");
+ok(L(late, jun, "forgot") === null, "'I forgot' → schedule stays");
+ok(L({ ...late, snoozedThisCycle: true }, jun, "forgot") === null, "swiped 'still damp' but then forgot → schedule stays");
+ok(L(late, jun, undefined) === null, "no answer → no change, even after a snooze");
+ok(L(P("topdry", 7, { lastWatered: ago(jun, 8) }), jun, "just-dry") === 8, "a small overrun adds at least a day");
+ok(L(P("topdry", 10, { lastWatered: ago(dec, 28) }), dec, "just-dry") === 13, "winter: 28 d ÷ 1.75 = 16 summer days → every 13 d");
+ok(L(P("topdry", 10, { lastWatered: ago(jun, 6) }), jun, "dry-early") === 8, "dry already after 6 d instead of 10 → every 8 d");
+ok(L(P("topdry", 10, { lastWatered: ago(jun, 9) }), jun, "dry-early") === 9, "dry a day early → at least a day less");
+ok(L(P("moist", 3, { lastWatered: ago(jun, 1) }), jun, "dry-early") === 2, "never less than every 2 days");
+ok(L(P("topdry", 10, { lastWatered: ago(jun, 6) }), jun, "on-purpose") === null, "watering early on purpose → schedule stays");
+ok(L(P("dry", 50, { lastWatered: ago(jun, 200) }), jun, "just-dry") === 60, "never more than 60 days");
+ok(waterDue(P("topdry", 10, { lastWatered: ago(dec, 10) }), dec) === 8, "due date uses the winter interval");
 
 // Library update list matches the library
 ok(Object.entries(WATER_UPDATES).every(([sci, [, to]]) => PLANTS.find((x) => x.sci === sci && !x.cultivar)?.waterDays === to), "every update matches the library's new value");

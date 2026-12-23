@@ -11,7 +11,7 @@ import { naturalLeafColour } from "./leaf-colour.js";
 import { CARE_REV, WATER_UPDATES } from "./care-updates.js";
 import { EXAMPLES, exampleUrl } from "./symptom-examples.js";
 import { ROOMS, adjustForConditions, fitText } from "./conditions.js";
-import { waterDue, feedDue, urgency, waterInterval, feedInterval, winterActive, winterModeOn, setWinterMode, snoozeDate, learnedInterval, lateBy, repotDue, photoDue, lastPhotoAt, isWinter as inWinter, PHOTO_PERIODS, photoPeriod, setPhotoPeriod, blockingPhoto, nextPhotoDate } from "./schedule.js";
+import { waterDue, feedDue, urgency, waterInterval, feedInterval, winterActive, winterModeOn, setWinterMode, snoozeDate, learnedInterval, soilQuestion, repotDue, photoDue, lastPhotoAt, isWinter as inWinter, PHOTO_PERIODS, photoPeriod, setPhotoPeriod, blockingPhoto, nextPhotoDate } from "./schedule.js";
 
 const APP_VERSION = "2.2.0";
 const $ = (s, root = document) => root.querySelector(s);
@@ -254,17 +254,39 @@ const CARE_KEYS = ["lastWatered", "lastFed", "lastRepotted", "history", "waterEv
 const snapshotCare = (p) => Object.fromEntries(CARE_KEYS.map((k) => [k, p[k]]));
 const undoTo = (p, prev) => async () => { Object.assign(p, prev); await savePlant(p); if (isOpen("detail")) openDetail(p.id); };
 
-// Watered well after it was due: only learn a longer interval if the soil really took that long, not if it was
-// forgotten. Resolves "just-dry", "forgot", or null (closed: don't water yet).
-function askSoil(p, late) {
+// The watering schedule changed: say so clearly, with a way back. (Routine logging only gets a short toast.)
+function scheduleChanged(p, { from, to, longer }, prev) {
+  const wasDetail = isOpen("detail");
+  const back = () => { closeSheet(); if (wasDetail) openDetail(p.id); };
+  const s = sheet("schedule", `
+    <div class="sheet-head"><h2>New watering schedule</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p><b>${esc(p.name)}</b> is watered and its soil ${longer ? "took longer to dry" : "dried faster"} than planned.</p>
+    <div class="sched"><span class="muted">Every ${from} days</span><span aria-hidden="true">→</span><b>Every ${to} days</b></div>
+    ${winterActive() ? `<p class="hint">That's the winter rhythm. In spring and summer: every ${p.waterEvery} days.</p>` : ""}
+    <div class="btnrow"><button class="btn primary grow" id="schedOk">OK</button><button class="btn grow" id="schedUndo">Undo</button></div>`);
+  s.querySelector("#schedOk").onclick = back;
+  s.querySelector("[data-close]").onclick = back;
+  s.querySelector("#schedUndo").onclick = async () => { await undoTo(p, prev)(); back(); toast("Undone"); };
+}
+
+// Watering off schedule: the schedule only changes when the person says the soil really dried slower or faster,
+// never when they forgot or watered early on purpose. Resolves the answer, or null (closed: don't water yet).
+function askSoil(p, q) {
+  const days = (n) => `${n} day${n === 1 ? "" : "s"}`;
+  const title = q.kind === "early" ? `${esc(p.name)} isn't due for ${days(q.days)}`
+    : q.days ? `${esc(p.name)} was due ${days(q.days)} ago` : `You said ${esc(p.name)}'s soil was still damp`;
+  const options = q.kind === "early" ? [
+      ["dry-early", "Yes, it was dry already", "It dries faster here: LeafKin reminds you a bit sooner next time."],
+      ["on-purpose", "No, I'm watering early on purpose", "For example before a trip: the schedule stays as it is."],
+    ] : [
+      ["just-dry", "It only just dried out", "It needed longer: LeafKin waits a bit longer next time."],
+      ["forgot", q.days ? "It was dry already, I forgot" : "It was dry already, I didn't check in time", "No problem: the schedule stays as it is."],
+    ];
   return new Promise((resolve) => {
     const s = sheet("soil", `
-      <div class="sheet-head"><h2>${esc(p.name)} was due ${late} days ago</h2><button class="x" data-close aria-label="Close">×</button></div>
-      <p>How was the soil?</p>
-      <div class="choice">
-        <button class="btn" data-soil="just-dry"><b>It only just dried out</b><span class="hint">It needed longer: LeafKin waits a bit longer next time.</span></button>
-        <button class="btn" data-soil="forgot"><b>It was dry already, I forgot</b><span class="hint">No problem: the schedule stays as it is.</span></button>
-      </div>`);
+      <div class="sheet-head"><h2>${title}</h2><button class="x" data-close aria-label="Close">×</button></div>
+      <p>${q.kind === "early" ? "Was the soil already dry?" : "How was the soil?"}</p>
+      <div class="choice">${options.map(([k, b, h]) => `<button class="btn" data-soil="${k}"><b>${b}</b><span class="hint">${h}</span></button>`).join("")}</div>`);
     let done = false;
     const finish = (v) => { if (done) return; done = true; obs.disconnect(); closeSheet(); resolve(v); };
     s.querySelectorAll("[data-soil]").forEach((b) => (b.onclick = () => finish(b.dataset.soil)));
@@ -277,30 +299,28 @@ function askSoil(p, late) {
 async function logCare(id, type) {
   const p = state.plants.find((x) => x.id === id); if (!p) return;
   let soil;
-  const late = type === "water" ? lateBy(p) : 0;
-  if (late) {
+  const q = type === "water" ? soilQuestion(p) : null;
+  if (q) {
     const wasDetail = isOpen("detail");
-    soil = await askSoil(p, late);
+    soil = await askSoil(p, q);
     if (wasDetail) openDetail(id);
     if (!soil) return;
   }
   const now = new Date().toISOString();
   const prev = snapshotCare(p);
-  let msg = type === "water" ? `${p.name} watered` : type === "repot" ? `${p.name} repotted` : `${p.name} fed`;
+  const msg = type === "water" ? `${p.name} watered` : type === "repot" ? `${p.name} repotted` : `${p.name} fed`;
+  let change = null;
   if (type === "water") {
-    // Learning: "still damp" this round, or "it only just dried out" when watering late, means the soil really
-    // took longer here. Move the interval halfway towards how long it took (winter rounds count as winter).
+    // Learning, only from the answer above: move the interval halfway towards how long it really took.
     const learned = learnedInterval(p, now, undefined, { soil });
-    if (learned) {
-      p.waterEvery = learned;
-      msg = `${p.name} watered. The soil stayed damp longer, so it's now every ${waterInterval(p)} days`;
-    }
+    if (learned) { change = { from: waterInterval(p), longer: learned > p.waterEvery }; p.waterEvery = learned; change.to = waterInterval(p); }
     p.snoozeStreak = 0;
     p.lastWatered = now; p.snoozeUntil = null; p.snoozedThisCycle = false;
   } else if (type === "feed") p.lastFed = now;
   else if (type === "repot") p.lastRepotted = now;
   p.history = [{ id: uid(), type, at: now }, ...(p.history || [])];
   await savePlant(p);
+  if (change) return scheduleChanged(p, change, prev);
   toast(msg, "Undo", undoTo(p, prev));
   if (isOpen("detail")) openDetail(id);
 }

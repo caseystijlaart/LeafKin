@@ -181,7 +181,7 @@ body.gated .fab { display: none; }
 .log li { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding-block: 5px; }
 .preview { border-radius: 10px; max-height: 260px; object-fit: cover; width: 100%; }
 .err { color: var(--alert); font-size: .9rem; }
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 999px; font-weight: 700; z-index: 20; font-size: .9rem; display: flex; gap: 12px; align-items: center; max-width: calc(100% - 32px); }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 14px; width: max-content; text-wrap: balance; line-height: 1.3; font-weight: 700; z-index: 20; font-size: .9rem; display: flex; gap: 12px; align-items: center; max-width: calc(100% - 32px); }
 .toast button { background: none; border: 0; color: inherit; text-decoration: underline; font-weight: 700; padding: 0; }
 .confirm { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .btnrow { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -332,3 +332,6 @@ ol.steps { margin: 8px 0; padding-left: 1.3em; display: flex; flex-direction: co
 .choice { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .choice .btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; height: auto; padding: 12px 14px; }
 .choice .btn .hint { font-weight: 400; margin: 0; }
+
+/* New watering schedule */
+.sched { display: flex; align-items: center; gap: 10px; font-size: 1.1rem; margin: 10px 0 6px; }
